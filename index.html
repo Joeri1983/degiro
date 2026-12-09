@@ -84,6 +84,12 @@
             border-bottom: 1px solid #dadce0;
         }
 
+        .stats {
+            margin-bottom: 24px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid #dadce0;
+        }
+
         .stats-top-row {
             display: flex;
             gap: 64px;
@@ -145,6 +151,52 @@
             width: 100%;
         }
 
+        .top-input-section {
+            flex: 0 0 auto;
+            margin-left: auto;
+            align-self: flex-start;
+            display: flex;
+            gap: 8px;
+        }
+
+        .top-ok-btn {
+            padding: 8px 16px;
+            border: 1px solid #1f2937;
+            background: #1f2937;
+            color: #fff;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            -webkit-appearance: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .top-ok-btn:hover {
+            background: #374151;
+        }
+
+        .top-input {
+            /* 5 digits + horizontal padding + border */
+            width: calc(5ch + 26px);
+            padding: 8px 12px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 16px;
+            font-variant-numeric: tabular-nums;
+            color: #202124;
+            text-align: right;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+        .top-input:focus {
+            outline: none;
+            border-color: #1f2937;
+        }
+
         .info-item {
             display: flex;
             flex-direction: column;
@@ -173,12 +225,6 @@
 
         .info-value.change.negative {
             color: #d33b27;
-        }
-
-        /* Red "(-x)" behind Period highest; the high itself stays black */
-        .below-high {
-            color: #d33b27;
-            margin-left: 6px;
         }
 
         .change-info {
@@ -336,6 +382,10 @@
                             </div>
                         </div>
                     </div>
+                    <div class="top-input-section">
+                        <input type="text" class="top-input" id="topInput" inputmode="numeric" maxlength="5" autocomplete="off">
+                        <button class="top-ok-btn" id="topOkBtn">OK</button>
+                    </div>
                 </div>
 
                 <div class="period-buttons" id="periodButtons"></div>
@@ -487,19 +537,8 @@
             periodChangeEl.className = `info-value change ${isPositive ? 'positive' : 'negative'}`;
             periodChangeEl.textContent = `${isPositive ? '+' : ''}${periodChange.toLocaleString('en-US', { maximumFractionDigits: 2 })} (${isPositive ? '+' : ''}${periodChangePercent}%)`;
 
-            // Period high stays black; the gap to current profit is shown in red brackets
-            const periodHighEl = document.getElementById('periodHigh');
-            periodHighEl.textContent = periodHigh.toLocaleString('en-US', { maximumFractionDigits: 2 });
-
-            const diffFromHigh = latestValue - periodHigh;
-            if (diffFromHigh < 0) {
-                const diffSpan = document.createElement('span');
-                diffSpan.className = 'below-high';
-                diffSpan.textContent = `(${diffFromHigh.toLocaleString('en-US', { maximumFractionDigits: 2 })})`;
-                periodHighEl.appendChild(diffSpan);
-            }
-
-            // Display period low
+            // Display period high and low
+            document.getElementById('periodHigh').textContent = periodHigh.toLocaleString('en-US', { maximumFractionDigits: 2 });
             document.getElementById('periodLow').textContent = periodLow.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
             document.getElementById('stats').style.display = 'block';
@@ -667,9 +706,7 @@
                 isSelecting = false;
                 overlay.style.display = 'none';
 
-                const selectionEnd = e.changedTouches
-                    ? e.changedTouches[0].clientX - canvas.getBoundingClientRect().left
-                    : getX(e);
+                const selectionEnd = getX(e);
                 const startX = Math.min(selectionStart, selectionEnd);
                 const endX = Math.max(selectionStart, selectionEnd);
 
