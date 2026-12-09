@@ -188,6 +188,15 @@
             background: #374151;
         }
 
+        .top-ok-btn:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
+
+        .top-input.invalid {
+            border-color: #d33b27;
+        }
+
         .top-input {
             /* 5 digits + horizontal padding + border */
             width: calc(5ch + 26px);
@@ -424,6 +433,8 @@
         let selectionStart = null;
         let hasManualSelection = false;
 
+        const API_URL = 'https://script.google.com/macros/s/AKfycbzh9SaIPbm9XtwBAvAAqYEFCmrwAfQ0Ef6uzhuwVQkM0-wJoDggHEe8c0_rl0e03c2H/exec?password=Jo3r1!';
+
         const periods = [
             { label: '1D', days: 1 },
             { label: '5D', days: 5 },
@@ -437,9 +448,7 @@
 
         async function fetchData() {
             try {
-                const url = 'https://script.google.com/macros/s/AKfycbzh9SaIPbm9XtwBAvAAqYEFCmrwAfQ0Ef6uzhuwVQkM0-wJoDggHEe8c0_rl0e03c2H/exec?password=Jo3r1!';
-
-                const response = await fetch(url);
+                const response = await fetch(API_URL);
                 if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
                 rawData = await response.json();
@@ -803,6 +812,56 @@
             });
             document.getElementById('refreshInfo').textContent = `Last updated: ${timeString}`;
         }
+
+        async function submitValue() {
+            const input = document.getElementById('topInput');
+            const btn = document.getElementById('topOkBtn');
+            const raw = input.value.trim();
+
+            if (!/^\d{1,5}$/.test(raw)) {
+                input.classList.add('invalid');
+                input.focus();
+                return;
+            }
+            input.classList.remove('invalid');
+
+            btn.disabled = true;
+            btn.textContent = '...';
+
+            try {
+                // text/plain avoids a CORS preflight, which Apps Script cannot answer
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ value: Number(raw) })
+                });
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+
+                const result = await response.json();
+                if (!result.ok) throw new Error(result.error || 'Unknown error');
+
+                input.value = '';
+                btn.textContent = '✓';
+                await fetchData(); // reload so the new row shows in the chart
+            } catch (error) {
+                btn.textContent = '!';
+                alert(`Could not save value: ${error.message}`);
+                console.error('Save error:', error);
+            } finally {
+                setTimeout(() => {
+                    btn.textContent = 'OK';
+                    btn.disabled = false;
+                }, 1500);
+            }
+        }
+
+        document.getElementById('topOkBtn').addEventListener('click', submitValue);
+        document.getElementById('topInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitValue();
+        });
+        document.getElementById('topInput').addEventListener('input', (e) => {
+            e.target.classList.remove('invalid');
+        });
 
         // Fetch data on page load
         window.addEventListener('load', fetchData);
