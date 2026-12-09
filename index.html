@@ -32,8 +32,19 @@
             }
 
             .stats-top-row {
-                flex-direction: column;
-                gap: 24px;
+                flex-wrap: wrap;
+                gap: 24px 12px;
+            }
+
+            /* Current profit and input on one row, period info below */
+            .current-profit-section { order: 1; }
+            .stats-top-row .top-input-section {
+                order: 2;
+                align-self: center;
+            }
+            .period-info-section {
+                order: 3;
+                flex-basis: 100%;
             }
 
             .period-info-grid {
