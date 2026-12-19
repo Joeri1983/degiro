@@ -198,8 +198,8 @@
         }
 
         .top-input {
-            /* 5 digits + horizontal padding + border */
-            width: calc(5ch + 26px);
+            /* minus sign + 5 digits + horizontal padding + border */
+            width: calc(6ch + 26px);
             padding: 8px 12px;
             border: 1px solid #dadce0;
             border-radius: 4px;
@@ -403,7 +403,7 @@
                         </div>
                     </div>
                     <div class="top-input-section">
-                        <input type="text" class="top-input" id="topInput" inputmode="numeric" maxlength="5" autocomplete="off">
+                        <input type="text" class="top-input" id="topInput" inputmode="numeric" maxlength="6" autocomplete="off">
                         <button class="top-ok-btn" id="topOkBtn">OK</button>
                     </div>
                 </div>
@@ -426,12 +426,11 @@
         let chart = null;
         let allDates = [];
         let allValues = [];
-        let rawData = [];
+        let currentPeriod = 'ALL';
         let currentDisplayedDates = [];
         let currentDisplayedValues = [];
         let isSelecting = false;
         let selectionStart = null;
-        let hasManualSelection = false;
 
         const API_URL = 'https://script.google.com/macros/s/AKfycbzh9SaIPbm9XtwBAvAAqYEFCmrwAfQ0Ef6uzhuwVQkM0-wJoDggHEe8c0_rl0e03c2H/exec?password=Jo3r1!';
 
@@ -451,7 +450,7 @@
                 const response = await fetch(API_URL);
                 if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-                rawData = await response.json();
+                const rawData = await response.json();
 
                 // Clear error message if data loads successfully
                 document.getElementById('errorContainer').innerHTML = '';
@@ -470,7 +469,7 @@
                 }
 
                 createPeriodButtons();
-                displayChartForPeriod('ALL');
+                displayChartForPeriod(currentPeriod);
                 updateRefreshInfo();
 
             } catch (error) {
@@ -485,7 +484,7 @@
 
             periods.forEach(period => {
                 const btn = document.createElement('button');
-                btn.className = 'period-btn' + (period.label === 'ALL' ? ' active' : '');
+                btn.className = 'period-btn' + (period.label === currentPeriod ? ' active' : '');
                 btn.textContent = period.label;
                 btn.onclick = () => displayChartForPeriod(period.label);
                 container.appendChild(btn);
@@ -515,18 +514,20 @@
         }
 
         function displayChartForPeriod(periodLabel) {
+            currentPeriod = periodLabel;
             const filtered = getFilteredData(periodLabel);
-            const dates = filtered.dates.map(d => formatDate(d));
-            const values = filtered.values;
-
-            currentDisplayedDates = filtered.dates;
-            currentDisplayedValues = values;
-            hasManualSelection = false;
             document.getElementById('clearSelectionBtn').style.display = 'none';
 
-            displayChart(dates, values);
-            updateStats(values);
+            showRange(filtered.dates, filtered.values);
             updatePeriodButtons(periodLabel);
+        }
+
+        // Render a range of the data (ISO dates + values) and remember it as the displayed range
+        function showRange(isoDates, values) {
+            currentDisplayedDates = isoDates;
+            currentDisplayedValues = values;
+            displayChart(isoDates.map(formatDate), values);
+            updateStats(values);
         }
 
         function formatDate(isoString) {
@@ -534,34 +535,53 @@
             return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
         }
 
+        function formatNumber(v) {
+            return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        }
+
         function updateStats(values) {
             // Current profit always shows the very latest value
             const latestValue = allValues[allValues.length - 1];
-            document.getElementById('currentValue').textContent = latestValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
+            document.getElementById('currentValue').textContent = formatNumber(latestValue);
+            document.getElementById('stats').style.display = 'block';
+
+            const periodChangeEl = document.getElementById('periodChange');
+
+            // A period can contain no data points (e.g. 1D when the last entry is older)
+            if (values.length === 0) {
+                periodChangeEl.className = 'info-value change';
+                ['periodRange', 'periodChange', 'periodHigh', 'periodLow'].forEach(id => {
+                    document.getElementById(id).textContent = 'No data';
+                });
+                return;
+            }
 
             // Period stats based on selected/filtered data
             const periodStartValue = values[0];
             const periodEndValue = values[values.length - 1];
             const periodChange = periodEndValue - periodStartValue;
-            const periodChangePercent = ((periodChange / periodStartValue) * 100).toFixed(2);
             const periodHigh = Math.max(...values);
             const periodLow = Math.min(...values);
 
             const isPositive = periodChange >= 0;
+            const sign = isPositive ? '+' : '';
+
+            // Profit can be zero or negative: divide by |start| so the % sign follows the change,
+            // and leave the % out when the start is 0
+            const percentText = periodStartValue === 0
+                ? ''
+                : ` (${sign}${((periodChange / Math.abs(periodStartValue)) * 100).toFixed(2)}%)`;
 
             // Display period range as "start - end"
-            document.getElementById('periodRange').textContent = `${periodStartValue.toLocaleString('en-US', { maximumFractionDigits: 2 })} - ${periodEndValue.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+            document.getElementById('periodRange').textContent = `${formatNumber(periodStartValue)} - ${formatNumber(periodEndValue)}`;
 
             // Display period change with percentage in brackets
-            const periodChangeEl = document.getElementById('periodChange');
             periodChangeEl.className = `info-value change ${isPositive ? 'positive' : 'negative'}`;
-            periodChangeEl.textContent = `${isPositive ? '+' : ''}${periodChange.toLocaleString('en-US', { maximumFractionDigits: 2 })} (${isPositive ? '+' : ''}${periodChangePercent}%)`;
+            periodChangeEl.textContent = `${sign}${formatNumber(periodChange)}${percentText}`;
 
             // Display period high and low
-            document.getElementById('periodHigh').textContent = periodHigh.toLocaleString('en-US', { maximumFractionDigits: 2 });
-            document.getElementById('periodLow').textContent = periodLow.toLocaleString('en-US', { maximumFractionDigits: 2 });
-
-            document.getElementById('stats').style.display = 'block';
+            document.getElementById('periodHigh').textContent = formatNumber(periodHigh);
+            document.getElementById('periodLow').textContent = formatNumber(periodLow);
         }
 
         function updatePeriodButtons(activeLabel) {
@@ -571,9 +591,7 @@
         }
 
         function clearSelection() {
-            hasManualSelection = false;
-            document.getElementById('clearSelectionBtn').style.display = 'none';
-            displayChartForPeriod('ALL');
+            displayChartForPeriod(currentPeriod);
         }
 
         function displayChart(dates, values) {
@@ -589,7 +607,7 @@
             }
 
             // Determine color based on trend
-            const isPositive = values[values.length - 1] >= values[0];
+            const isPositive = values.length < 2 || values[values.length - 1] >= values[0];
             const lineColor = isPositive ? '#0f9d58' : '#d33b27';
             const backgroundColor = isPositive ? 'rgba(15, 157, 88, 0.1)' : 'rgba(211, 59, 39, 0.1)';
 
@@ -668,33 +686,39 @@
                     }
                 }
             });
-
-            // Add mouse event listeners for selection
-            setupChartSelection(ctx.canvas, dates, values);
         }
 
-        function setupChartSelection(canvas, dates, values) {
+        // Called once: the handlers read the live chart and currentDisplayed* state,
+        // so they stay correct across re-renders without being re-registered.
+        function setupChartSelection() {
+            const canvas = document.getElementById('chart');
             canvas.style.cursor = 'crosshair';
             const overlay = document.getElementById('selectionOverlay');
-            const chartContainer = canvas.parentElement;
 
             function getX(e) {
                 const rect = canvas.getBoundingClientRect();
-                if (e.touches) {
-                    return e.touches[0].clientX - rect.left;
-                }
-                return e.clientX - rect.left;
+                // touchend has no e.touches left; changedTouches works for every touch event
+                const point = e.changedTouches ? e.changedTouches[0] : e;
+                return point.clientX - rect.left;
+            }
+
+            // Map a pixel x to a data index, clamped to the plot area and data range
+            function indexAtX(x) {
+                const area = chart.chartArea;
+                const clampedX = Math.min(Math.max(x, area.left), area.right);
+                const idx = Math.round(chart.scales.x.getValueForPixel(clampedX));
+                return Math.min(Math.max(idx, 0), currentDisplayedDates.length - 1);
             }
 
             function startSelection(e) {
+                if (!chart) return;
                 isSelecting = true;
                 selectionStart = getX(e);
             }
 
             function moveSelection(e) {
-                if (!isSelecting) return;
+                if (!isSelecting || !chart) return;
 
-                const rect = canvas.getBoundingClientRect();
                 const currentX = getX(e);
                 const startX = Math.min(selectionStart, currentX);
                 const endX = Math.max(selectionStart, currentX);
@@ -722,49 +746,29 @@
             }
 
             function endSelection(e) {
-                if (!isSelecting) return;
+                if (!isSelecting || !chart) return;
                 isSelecting = false;
                 overlay.style.display = 'none';
 
                 const selectionEnd = getX(e);
-                const startX = Math.min(selectionStart, selectionEnd);
-                const endX = Math.max(selectionStart, selectionEnd);
 
                 // Ignore small clicks (less than 20px)
                 if (Math.abs(selectionEnd - selectionStart) < 20) {
                     return;
                 }
 
-                const xScale = chart.scales.x;
-                const canvasWidth = chart.chartArea.width;
-                const canvasLeft = chart.chartArea.left;
+                const minIdx = indexAtX(Math.min(selectionStart, selectionEnd));
+                const maxIdx = indexAtX(Math.max(selectionStart, selectionEnd));
+                if (maxIdx <= minIdx) return;
 
-                // Calculate which data indices correspond to the selection
-                const startIndex = Math.round(((startX - canvasLeft) / canvasWidth) * (dates.length - 1));
-                const endIndex = Math.round(((endX - canvasLeft) / canvasWidth) * (dates.length - 1));
+                document.getElementById('clearSelectionBtn').style.display = 'inline-block';
+                document.querySelectorAll('.period-btn').forEach(btn => btn.classList.remove('active'));
 
-                if (startIndex >= 0 && endIndex < dates.length && startIndex !== endIndex) {
-                    const selectedIndices = [Math.max(0, startIndex), Math.min(dates.length - 1, endIndex)];
-                    const minIdx = Math.min(...selectedIndices);
-                    const maxIdx = Math.max(...selectedIndices);
-
-                    // Extract selected date range from original all data
-                    const selectedDates = currentDisplayedDates.slice(minIdx, maxIdx + 1);
-                    const selectedValues = currentDisplayedValues.slice(minIdx, maxIdx + 1);
-
-                    if (selectedValues.length > 0) {
-                        hasManualSelection = true;
-                        document.getElementById('clearSelectionBtn').style.display = 'inline-block';
-                        document.querySelectorAll('.period-btn').forEach(btn => btn.classList.remove('active'));
-
-                        const formattedDates = selectedDates.map((d, i) => {
-                            if (typeof d === 'string') return formatDate(d);
-                            return dates[minIdx + i];
-                        });
-                        displayChart(formattedDates, selectedValues);
-                        updateStats(selectedValues);
-                    }
-                }
+                // showRange updates currentDisplayed*, so a further drag zooms within this selection
+                showRange(
+                    currentDisplayedDates.slice(minIdx, maxIdx + 1),
+                    currentDisplayedValues.slice(minIdx, maxIdx + 1)
+                );
             }
 
             // Mouse events
@@ -818,7 +822,8 @@
             const btn = document.getElementById('topOkBtn');
             const raw = input.value.trim();
 
-            if (!/^\d{1,5}$/.test(raw)) {
+            // Up to 5 digits, optionally negative (profit can be a loss)
+            if (!/^-?\d{1,5}$/.test(raw)) {
                 input.classList.add('invalid');
                 input.focus();
                 return;
@@ -862,6 +867,8 @@
         document.getElementById('topInput').addEventListener('input', (e) => {
             e.target.classList.remove('invalid');
         });
+
+        setupChartSelection();
 
         // Fetch data on page load
         window.addEventListener('load', fetchData);
