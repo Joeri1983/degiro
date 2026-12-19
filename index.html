@@ -247,6 +247,11 @@
             color: #d33b27;
         }
 
+        /* Inline delta inside a stat value (e.g. "Period highest") keeps the value's size */
+        .info-value .change {
+            font-size: inherit;
+        }
+
         .change-info {
             display: flex;
             gap: 24px;
@@ -426,7 +431,7 @@
         let chart = null;
         let allDates = [];
         let allValues = [];
-        let currentPeriod = 'ALL';
+        let currentPeriod = '3M';
         let currentDisplayedDates = [];
         let currentDisplayedValues = [];
         let isSelecting = false;
@@ -445,37 +450,94 @@
             { label: 'ALL', days: null }
         ];
 
+        // The last server response is kept in this browser so the chart can show
+        // immediately on the next visit; Apps Script takes 2-3 s to answer.
+        const CACHE_KEY = 'degiro-data-v1';
+        let shownDataText = null; // raw JSON text of the data currently on screen
+
+        // Parse the server's JSON text; expected format: [[date, value], [date, value], ...]
+        function parseRows(text) {
+            const rows = JSON.parse(text);
+            if (!Array.isArray(rows) || rows.length === 0) {
+                throw new Error('No data available');
+            }
+            return rows;
+        }
+
+        function showData(text, rows) {
+            allDates = rows.map(row => row[0]);
+            allValues = rows.map(row => row[1]);
+            shownDataText = text;
+
+            // Keep a drag selection the user made while the refresh was in flight;
+            // the new data is used from the next period change on
+            if (isSelectionActive()) {
+                createPeriodButtons();
+                document.querySelectorAll('.period-btn').forEach(btn => btn.classList.remove('active'));
+                updateStats(currentDisplayedValues); // still refresh "Current profit"
+            } else {
+                createPeriodButtons();
+                displayChartForPeriod(currentPeriod);
+            }
+        }
+
+        function isSelectionActive() {
+            return document.getElementById('clearSelectionBtn').style.display !== 'none';
+        }
+
+        function loadCachedData() {
+            try {
+                const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
+                if (!cached || typeof cached.text !== 'string') return null;
+                showData(cached.text, parseRows(cached.text));
+                return cached.savedAt;
+            } catch (error) {
+                return null; // no cache, or unreadable: fall back to a normal load
+            }
+        }
+
         async function fetchData() {
             try {
                 const response = await fetch(API_URL);
                 if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-                const rawData = await response.json();
+                const text = await response.text();
+                const rows = parseRows(text);
 
                 // Clear error message if data loads successfully
                 document.getElementById('errorContainer').innerHTML = '';
 
-                // Parse data - expected format: [[date, value], [date, value], ...]
-                if (!Array.isArray(rawData) || rawData.length === 0) {
-                    throw new Error('No data available');
+                // Re-render only when the data changed, so the view doesn't jump
+                if (text !== shownDataText) {
+                    showData(text, rows);
                 }
-
-                allDates = [];
-                allValues = [];
-
-                for (const [date, value] of rawData) {
-                    allDates.push(date);
-                    allValues.push(value);
-                }
-
-                createPeriodButtons();
-                displayChartForPeriod(currentPeriod);
                 updateRefreshInfo();
 
+                try {
+                    localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), text }));
+                } catch (error) {
+                    console.warn('Could not cache data:', error);
+                }
+
             } catch (error) {
-                showError(`Error loading data: ${error.message}`);
                 console.error('Fetch error:', error);
+                if (shownDataText !== null) {
+                    // Saved data is on screen: keep it and say the refresh failed
+                    document.getElementById('refreshInfo').textContent =
+                        `Could not refresh (${error.message}), showing saved data`;
+                } else {
+                    showError(`Error loading data: ${error.message}`);
+                }
             }
+        }
+
+        function loadData() {
+            const savedAt = loadCachedData();
+            if (savedAt) {
+                document.getElementById('refreshInfo').textContent =
+                    `Saved data from ${new Date(savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}, updating…`;
+            }
+            fetchData();
         }
 
         function createPeriodButtons() {
@@ -580,7 +642,16 @@
             periodChangeEl.textContent = `${sign}${formatNumber(periodChange)}${percentText}`;
 
             // Display period high and low
-            document.getElementById('periodHigh').textContent = formatNumber(periodHigh);
+            // Period highest, followed by "(-x)" when current profit is below it
+            const periodHighEl = document.getElementById('periodHigh');
+            periodHighEl.textContent = formatNumber(periodHigh);
+            const deltaFromHigh = latestValue - periodHigh;
+            if (deltaFromHigh < 0) {
+                const deltaEl = document.createElement('span');
+                deltaEl.className = 'change negative';
+                deltaEl.textContent = ` (${formatNumber(deltaFromHigh)})`;
+                periodHighEl.appendChild(deltaEl);
+            }
             document.getElementById('periodLow').textContent = formatNumber(periodLow);
         }
 
@@ -807,14 +878,16 @@
             document.getElementById('stats').style.display = 'none';
         }
 
-        function updateRefreshInfo() {
-            const now = new Date();
-            const timeString = now.toLocaleTimeString('en-US', {
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-US', {
                 hour: '2-digit',
                 minute: '2-digit',
                 second: '2-digit'
             });
-            document.getElementById('refreshInfo').textContent = `Last updated: ${timeString}`;
+        }
+
+        function updateRefreshInfo() {
+            document.getElementById('refreshInfo').textContent = `Last updated: ${formatTime(new Date())}`;
         }
 
         async function submitValue() {
@@ -871,7 +944,8 @@
         setupChartSelection();
 
         // Fetch data on page load
-        window.addEventListener('load', fetchData);
+        // Chart.js is loaded synchronously in <head>, so start right away instead of waiting for 'load'
+        loadData();
 
         // Setup clear selection button
         document.getElementById('clearSelectionBtn').addEventListener('click', clearSelection);
